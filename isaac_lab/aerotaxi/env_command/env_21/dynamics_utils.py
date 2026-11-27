@@ -186,12 +186,14 @@ class ReferenceGenerator:
         # 2) cambios aleatorios de velocidad vertical (sobre la META)
         ch = torch.rand(self.n, device=self.device) < self.p_change_z
         self.vel_goal[ch, 2] = _u(int(ch.sum()), -self.vz_change, self.vz_change, self.device)
-        # 3) valla: rebote solo si el objetivo se aleja (signo correcto)
+        # 3) valla y limites de altura PREDICTIVOS: se invierte la meta si el punto de parada previsto cruza el limite
         for ax in (0, 1):
-            out = (self.pos[:, ax].abs() > self.fence) & (self.pos[:, ax] * self.vel_goal[:, ax] > 0)
+            stop_pos = self.pos[:, ax] + self.vel[:, ax] * self.vel[:, ax].abs() / (2.0 * 0.6 * self.a_max)
+            out = ((stop_pos > self.fence) & (self.vel_goal[:, ax] > 0)) | ((stop_pos < -self.fence) & (self.vel_goal[:, ax] < 0))
             self.vel_goal[out, ax] *= -1.0
         zlo, zhi = self.z_limits
-        out_z = ((self.pos[:, 2] > zhi) & (self.vel_goal[:, 2] > 0)) | ((self.pos[:, 2] < zlo) & (self.vel_goal[:, 2] < 0))
+        stop_z = self.pos[:, 2] + self.vel[:, 2] * self.vel[:, 2].abs() / (2.0 * 0.18 * self.a_max)
+        out_z = ((stop_z > zhi) & (self.vel_goal[:, 2] > 0)) | ((stop_z < zlo) & (self.vel_goal[:, 2] < 0))
         self.vel_goal[out_z, 2] *= -1.0
         # 4) velocidad con aceleracion acotada hacia la meta
         dv = self.vel_goal - self.vel

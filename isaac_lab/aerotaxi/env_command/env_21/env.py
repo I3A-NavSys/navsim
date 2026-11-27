@@ -189,7 +189,7 @@ class UAVactionTerm(ActionTerm):
         thrust_coeffs = torch.tensor([kFT_N, kFT_N, kFT_S, kFT_S], device=self.device)
         thrust_z = thrust_coeffs * self._raw_actions**torch_2
         # evito que la componente z sea infinita
-        thrust_z = torch.clamp(thrust_z, max=12000.0) # antes 5000 N, pero es insuficiente para 2200 kilos
+        thrust_z = torch.clamp(thrust_z, max=14000.0) # antes 5000 N, pero es insuficiente para 2200 kilos
         FT_all = torch.zeros(self._env.num_envs, 4, 3, device=self.device)
         FT_all[:, :, 2] = thrust_z  # Only z-component is non-zero
         # --------------- viento -----------------
@@ -648,7 +648,7 @@ class UAVcommandTermCfg(CommandTermCfg):
     vz_init: float = 0.4                   # rango inicial de velocidad en Z [-3.0, 3.0] (m/s)
     vz_change: float = 5.0                 # cambios aleatorios en Z [-5.0, 5.0] (m/s)
     fence_xy: float = 150.0                # semilado de la caja horizontal (m)
-    fence_margin: float = 45.0             # margen de preaviso para empezar a frenar en XY (m)
+    fence_margin: float = 20.0             # margen de preaviso para empezar a frenar en XY (m)
     t_ramp: float = 8.0
     yaw_rate_max: float = 0.125
 
