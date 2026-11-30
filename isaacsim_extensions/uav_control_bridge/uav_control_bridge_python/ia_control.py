@@ -98,8 +98,9 @@ class UAVControl:
             self.policy_path = policy_path
         else:
             current_dir = os.path.dirname(os.path.abspath(__file__))
-            # self.policy_path = os.path.join(current_dir, "policy.pt")
-            self.policy_path = os.path.join(current_dir, "policy2.pt")
+            # self.policy_path = os.path.join(current_dir, "4_malo.pt")
+            # self.policy_path = os.path.join(current_dir, "4_bueno.pt")
+            self.policy_path = os.path.join(current_dir, "20_semibueno.pt")
 
         self.policy_actions_scale = policy_actions_scale
         self.policy = None
