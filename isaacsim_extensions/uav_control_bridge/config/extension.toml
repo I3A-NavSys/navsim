@@ -17,6 +17,9 @@ icon = "data/icon.png"
 
 [dependencies]
 "omni.kit.uiapp" = {}
+"isaacsim.gui.components" = {}
+"omni.kit.menu.utils" = {}
+"omni.kit.actions.core" = {}
 
 [python.pipapi]
 requirements = ["tabulate", "mplcursors", "sortedcontainers", "PyQt5"]
