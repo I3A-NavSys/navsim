@@ -101,6 +101,7 @@ class UAVControl:
             # self.policy_path = os.path.join(current_dir, "4_malo.pt")
             # self.policy_path = os.path.join(current_dir, "4_bueno.pt")
             self.policy_path = os.path.join(current_dir, "20_semibueno.pt")
+            # self.policy_path = os.path.join(current_dir, "20_bueno.pt")
 
         self.policy_actions_scale = policy_actions_scale
         self.policy = None
@@ -244,7 +245,7 @@ class UAVControl:
 
             # Process actions
             actions = torch.nan_to_num(torch.clamp(raw_actions, -1.0, 1.0), nan=0.0)
-            rotors_vel_batch = torch.clamp(self.omega_hover * (1.0 + self.thrust_scale * actions), min=0.0).cpu().numpy()
+            rotors_vel_batch = torch.clamp(self.omega_hover[uav_physics_indices] * (1.0 + self.thrust_scale * actions), min=0.0).cpu().numpy()
 
             # Saturate commanded rotor velocities in-place [w_min, w_max]
             np.clip(
