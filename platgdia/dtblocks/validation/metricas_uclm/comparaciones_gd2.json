@@ -1,0 +1,74 @@
+{
+  "_descripcion": "Comparaciones de la Fase 3 del GD2 entre las contrapartes real y digital. Cada bloque tiene el formato de fase_3_accuracy del JSON del gemelo; la plataforma admite hoy un bloque por ejecución. Las rutas de 'file' son relativas a este fichero.",
+  "comparaciones": [
+    {
+      "nombre": "Latencia de resolución (nivel 2)",
+      "fase_3_accuracy": {
+        "test_plan_id": "<uuid del plan>",
+        "file": "../latency_comparison.csv",
+        "map_columns": {
+          "real": "real",
+          "pred": "digital"
+        },
+        "metrics": [
+          {
+            "name": "relative_difference"
+          },
+          {
+            "name": "equivalence_pvalue",
+            "max": 0.05
+          },
+          {
+            "name": "ks_statistic",
+            "max": 0.1
+          }
+        ]
+      }
+    },
+    {
+      "nombre": "Estado de las solicitudes (nivel 2)",
+      "fase_3_accuracy": {
+        "test_plan_id": "<uuid del plan>",
+        "file": "../request_status_comparison.csv",
+        "map_columns": {
+          "real": "real",
+          "pred": "digital"
+        },
+        "metrics": [
+          {
+            "name": "status_proportion_difference"
+          },
+          {
+            "name": "success_rate_equivalence_pvalue",
+            "max": 0.05
+          }
+        ]
+      }
+    },
+    {
+      "nombre": "Waypoints de la última ruta (nivel 1)",
+      "fase_3_accuracy": {
+        "test_plan_id": "<uuid del plan>",
+        "file": "../route_comparison.csv",
+        "map_columns": {
+          "real": "real",
+          "pred": "digital"
+        },
+        "metrics": [
+          {
+            "name": "waypoint_mismatch_count",
+            "max": 0
+          },
+          {
+            "name": "paired_euclidean_distance",
+            "max": 0
+          },
+          {
+            "name": "hausdorff_distance",
+            "max": 0
+          }
+        ]
+      }
+    }
+  ]
+}
