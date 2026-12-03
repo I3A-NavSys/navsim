@@ -1,0 +1,7 @@
+# Dependencias para ejecutar las pruebas en local (las mismas que la plataforma, más pytest y ruff)
+numpy
+pandas
+scipy
+scikit-learn
+pytest
+ruff

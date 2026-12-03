@@ -1,0 +1,10 @@
+# Aproximación local de la configuración corporativa de ruff de PlatGDIA:
+# longitud de línea 150, imports ordenados y docstrings estilo Google.
+line-length = 150
+target-version = "py313"
+
+[lint]
+select = ["E", "W", "F", "I", "D", "UP", "B"]
+
+[lint.pydocstyle]
+convention = "google"
