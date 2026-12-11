@@ -17,7 +17,16 @@ SAMPLE_INPUTS = {
     "categorical": (["[0.0, 0.0, 0.0, 0.0]", "[1.0, 2.0, 5.0, 10.0]"], ["[0.0, 0.0, 0.0, 0.0]", "[1.0, 2.5, 5.0, 10.0]"]),
 }
 
+# Las métricas de estado necesitan solicitudes con éxito, no waypoints
+STATUS_SAMPLE = (["éxito", "cancelada", "éxito"], ["éxito", "cancelada", "cancelada"])
+
 METRICS = [name for name, _ in inspect.getmembers(CalculationMetrics, inspect.isfunction) if name.startswith("calculation_")]
+
+
+def _sample(name: str) -> tuple[list, list]:
+    if name.startswith("calculation_success_rate"):
+        return STATUS_SAMPLE
+    return SAMPLE_INPUTS[getattr(CalculationMetrics, name).metric_data]
 
 
 def _method(name: str):
@@ -36,7 +45,7 @@ def test_decorador_y_nombre(name):
 @pytest.mark.parametrize("name", METRICS)
 def test_devuelve_float_finito(name):
     """Devuelve un float finito."""
-    sensor, twin = SAMPLE_INPUTS[getattr(CalculationMetrics, name).metric_data]
+    sensor, twin = _sample(name)
     result = _method(name)(sensor, twin)
     assert isinstance(result, float)
     assert math.isfinite(result)
@@ -45,7 +54,7 @@ def test_devuelve_float_finito(name):
 @pytest.mark.parametrize("name", METRICS)
 def test_tamanos_distintos_o_vacias(name):
     """Lanza ValueError con listas de distinto tamaño o vacías."""
-    sensor, twin = SAMPLE_INPUTS[getattr(CalculationMetrics, name).metric_data]
+    sensor, twin = _sample(name)
     with pytest.raises(ValueError):
         _method(name)(sensor, twin[:1])
     with pytest.raises(ValueError):
@@ -55,7 +64,7 @@ def test_tamanos_distintos_o_vacias(name):
 @pytest.mark.parametrize("name", METRICS)
 def test_no_modifica_entradas_y_es_determinista(name):
     """No modifica sus entradas y da siempre el mismo resultado."""
-    sensor, twin = SAMPLE_INPUTS[getattr(CalculationMetrics, name).metric_data]
+    sensor, twin = _sample(name)
     sensor_copy, twin_copy = copy.deepcopy(sensor), copy.deepcopy(twin)
     first = _method(name)(sensor, twin)
     assert _method(name)(sensor, twin) == first

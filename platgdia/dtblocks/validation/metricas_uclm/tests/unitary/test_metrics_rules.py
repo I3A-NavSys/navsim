@@ -34,23 +34,6 @@ class TestMetrics:
         with pytest.raises(ValueError):
             self.metrics_calculator.calculation_relative_difference([0.0, 0.0], [1.0, 2.0])
 
-    # Nivel 2: equivalence_pvalue
-
-    def test_calculation_equivalence_pvalue(self):
-        """Medias iguales (10), varianza 1, n = 3 y margen 0,5: t = 0,5 / sqrt(2/3) con 4 grados de libertad."""
-        result = self.metrics_calculator.calculation_equivalence_pvalue([9.0, 10.0, 11.0], [11.0, 9.0, 10.0])
-        assert result == pytest.approx(stats.t.sf(0.5 / math.sqrt(2 / 3), df=4))
-
-    def test_calculation_equivalence_pvalue_sin_variabilidad(self):
-        """Sin variabilidad: 3 % de diferencia está dentro del margen (0) y 10 % no lo está (1)."""
-        assert self.metrics_calculator.calculation_equivalence_pvalue([100.0, 100.0], [97.0, 97.0]) == 0.0
-        assert self.metrics_calculator.calculation_equivalence_pvalue([100.0, 100.0], [110.0, 110.0]) == 1.0
-
-    def test_calculation_equivalence_pvalue_un_valor(self):
-        """Con un solo valor por contraparte no hay variabilidad estimable: ValueError."""
-        with pytest.raises(ValueError):
-            self.metrics_calculator.calculation_equivalence_pvalue([1.0], [1.0])
-
     # Nivel 2: ks_statistic
 
     def test_calculation_ks_statistic(self):
@@ -66,25 +49,6 @@ class TestMetrics:
         """Valores no numéricos: ValueError."""
         with pytest.raises(ValueError):
             self.metrics_calculator.calculation_ks_statistic([0.1, 0.2], ["a", 0.2])
-
-    # Nivel 2: status_proportion_difference
-
-    def test_calculation_status_proportion_difference(self):
-        """Éxito 50 %, fallo 25 %, cancelada 25 % frente a 75 %, 0 %, 25 %: la mayor diferencia es 25 puntos."""
-        real = ["éxito", "éxito", "fallo", "cancelada"]
-        twin = ["éxito", "éxito", "éxito", "cancelada"]
-        assert self.metrics_calculator.calculation_status_proportion_difference(real, twin) == pytest.approx(25.0)
-
-    def test_calculation_status_proportion_difference_mismas_proporciones(self):
-        """Las mismas proporciones en otro orden, con espacios y mayúsculas distintas, dan 0."""
-        real = ["éxito", "fallo ", "cancelada"]
-        twin = ["Cancelada", "éxito", "fallo"]
-        assert self.metrics_calculator.calculation_status_proportion_difference(real, twin) == 0.0
-
-    def test_calculation_status_proportion_difference_vacias(self):
-        """Listas vacías: ValueError."""
-        with pytest.raises(ValueError):
-            self.metrics_calculator.calculation_status_proportion_difference([], [])
 
     # Nivel 2: success_rate_equivalence_pvalue
 
@@ -102,6 +66,23 @@ class TestMetrics:
         """Un margen fuera de (0, 100): ValueError."""
         with pytest.raises(ValueError):
             self.metrics_calculator.calculation_success_rate_equivalence_pvalue(["éxito"], ["éxito"], margin_pp=0.0)
+
+    # Nivel 2: success_rate_relative_difference
+
+    def test_calculation_success_rate_relative_difference(self):
+        """Tasas de éxito del 50 % (real) y del 40 % (digital): |0,4 - 0,5| / 0,5 = 20 %."""
+        real = ["éxito"] * 5 + ["cancelada"] * 5
+        twin = ["cancelada"] * 6 + ["éxito"] * 4
+        assert self.metrics_calculator.calculation_success_rate_relative_difference(real, twin) == pytest.approx(20.0)
+
+    def test_calculation_success_rate_relative_difference_misma_tasa(self):
+        """La misma tasa en otro orden, con espacios y mayúsculas distintas, da 0."""
+        assert self.metrics_calculator.calculation_success_rate_relative_difference(["éxito ", "cancelada"], ["fallo", "Éxito"]) == 0.0
+
+    def test_calculation_success_rate_relative_difference_sin_exitos_reales(self):
+        """Sin ningún éxito en la contraparte real la diferencia es indefinida: ValueError."""
+        with pytest.raises(ValueError):
+            self.metrics_calculator.calculation_success_rate_relative_difference(["cancelada"], ["éxito"])
 
     # Nivel 1: waypoint_mismatch_count
 

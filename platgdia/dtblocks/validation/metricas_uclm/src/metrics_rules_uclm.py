@@ -5,17 +5,16 @@ Validan el GD2 (UAM/UTM) comparando las contrapartes real y digital del gestor d
 - Nivel 1, planes de vuelo ante peticiones idénticas y la misma semilla: cada waypoint debe coincidir
   exactamente. Métricas: waypoint_mismatch_count, paired_euclidean_distance y hausdorff_distance.
 - Nivel 2, comportamiento durante un periodo de operación con semillas distintas. Latencia de resolución:
-  relative_difference (informativa), equivalence_pvalue y ks_statistic. Estado de las solicitudes:
-  status_proportion_difference (informativa) y success_rate_equivalence_pvalue.
+  ks_statistic y relative_difference (informativa). Estado de las solicitudes:
+  success_rate_equivalence_pvalue y success_rate_relative_difference (informativa).
 
 Los métodos de la clase CalculationMetrics son los que se copian en la clase del mismo nombre de
 src/app/rules/metrics_rules.py. La clase base y el decorador vienen de un sustituto local de la plataforma.
 """
 
 import numpy as np
-import pandas as pd
 from scipy.spatial import KDTree
-from scipy.stats import ks_2samp, norm, ttest_ind
+from scipy.stats import ks_2samp, norm
 
 from platgdia_stub import CalculationMetricsBase, metric
 
@@ -63,53 +62,6 @@ class CalculationMetrics(CalculationMetricsBase):
             raise ValueError(f"Error al calcular la diferencia relativa: {str(e)}") from e
 
     @metric(data="numeric", lower_is_better=True)
-    def calculation_equivalence_pvalue(self, val_sensor: list[float], val_twin: list[float], margin_pct: float = 5.0) -> float:
-        """Prueba de equivalencia (TOST) de las medias de ambas contrapartes con un margen de ±margin_pct %.
-
-        Aplica dos pruebas t de Welch unilaterales (Schuirmann, 1987). Las hipótesis nulas son que la media
-        digital es menor que la real menos el margen, y que es mayor que la real más el margen, con un margen
-        de margin_pct % de la media real. Devuelve el mayor de los dos p-valores: si es menor que 0,05, la
-        diferencia de medias está dentro de ±margin_pct % con un 95 % de confianza. Tiene en cuenta la
-        variabilidad y el número de valores, así que con pocas muestras muy dispersas no demuestra la
-        equivalencia. No compara fila a fila. Si las dos contrapartes no tienen variabilidad, la decisión es
-        directa: 0 si la diferencia está dentro del margen y 1 si no.
-
-        Args:
-            val_sensor: Valores de la contraparte real (por ejemplo, latencias de resolución en segundos).
-            val_twin: Valores de la contraparte digital.
-            margin_pct: Margen de equivalencia, en porcentaje de la media real (5 por defecto).
-
-        Returns:
-            p-valor entre 0 y 1 (0 = equivalencia demostrada). Criterio: "max": 0.05.
-
-        Raises:
-            ValueError: Si las listas no son válidas, tienen menos de 2 valores, la media real es 0 o el
-                margen no es positivo.
-        """
-        try:
-            self._validate_inputs(val_sensor, val_twin, "EQUIVALENCE_PVALUE", check_numeric=True)
-            if not np.isfinite(margin_pct) or margin_pct <= 0:
-                raise ValueError("el margen debe ser un número positivo.")
-            real = np.asarray(val_sensor, dtype=float)
-            twin = np.asarray(val_twin, dtype=float)
-            if len(real) < 2 or len(twin) < 2:
-                raise ValueError("se necesitan al menos 2 valores por contraparte.")
-            real_mean = float(np.mean(real))
-            if real_mean == 0:
-                raise ValueError("no se puede calcular si la media de la contraparte real es 0.")
-            margin = abs(real_mean) * margin_pct / 100
-            if np.var(real) == 0 and np.var(twin) == 0:
-                return 0.0 if abs(float(np.mean(twin)) - real_mean) < margin else 1.0
-            p_lower = ttest_ind(twin + margin, real, equal_var=False, alternative="greater").pvalue
-            p_upper = ttest_ind(twin - margin, real, equal_var=False, alternative="less").pvalue
-            result = float(max(p_lower, p_upper))
-            if not np.isfinite(result):
-                raise ValueError("el resultado no es un número finito.")
-            return result
-        except Exception as e:
-            raise ValueError(f"Error al calcular la prueba de equivalencia: {str(e)}") from e
-
-    @metric(data="numeric", lower_is_better=True)
     def calculation_ks_statistic(self, val_sensor: list[float], val_twin: list[float]) -> float:
         """Calcula el estadístico D de Kolmogorov-Smirnov entre las distribuciones de ambas contrapartes.
 
@@ -141,35 +93,50 @@ class CalculationMetrics(CalculationMetricsBase):
         except Exception as e:
             raise ValueError(f"Error al calcular el estadístico de Kolmogorov-Smirnov: {str(e)}") from e
 
-    @metric(data="categorical", lower_is_better=True)
-    def calculation_status_proportion_difference(self, val_sensor: list[str], val_twin: list[str]) -> float:
-        """Compara la proporción de cada estado de las solicitudes (éxito, fallo, cancelada...) en ambas contrapartes.
+    @staticmethod
+    def _success_rate(values: list, success_label: str) -> float:
+        """Calcula la proporción de solicitudes con el estado de éxito, sin distinguir espacios ni mayúsculas.
 
-        Para cada estado calcula el porcentaje de solicitudes que lo tienen en cada contraparte y devuelve la
-        mayor diferencia, en puntos porcentuales. Los estados se toman de los datos, sin espacios y en
-        minúsculas, así que admite cualquier conjunto de estados. No compara fila a fila. Por ejemplo, 50 %
-        de éxitos y 25 % de fallos en la real frente a 75 % y 0 % en la digital dan 25.
+        Args:
+            values: Estado de cada solicitud de una contraparte.
+            success_label: Estado que cuenta como éxito.
+
+        Returns:
+            Proporción entre 0 y 1.
+        """
+        label = success_label.strip().lower()
+        return sum(str(value).strip().lower() == label for value in values) / len(values)
+
+    @metric(data="categorical", lower_is_better=True)
+    def calculation_success_rate_relative_difference(self, val_sensor: list[str], val_twin: list[str], success_label: str = "éxito") -> float:
+        """Calcula la diferencia relativa, en porcentaje, entre las tasas de éxito de ambas contrapartes.
+
+        La tasa de éxito es la proporción de solicitudes con el estado success_label (sin espacios y en
+        minúsculas). Fórmula: |tasa(gemelo) - tasa(real)| / tasa(real) * 100. Por ejemplo, un 50 % de éxito en
+        la real frente a un 40 % en la digital dan un 20 %. No compara fila a fila.
 
         Su valor ideal es 0. En la Comparación de robustez, un valor base de 0 da siempre variación 0.
 
         Args:
             val_sensor: Estado de cada solicitud en la contraparte real.
             val_twin: Estado de cada solicitud en la contraparte digital.
+            success_label: Estado que cuenta como éxito ("éxito" por defecto).
 
         Returns:
-            Mayor diferencia entre proporciones, en puntos porcentuales, entre 0 y 100.
+            Diferencia relativa en porcentaje, mayor o igual que 0 (0 = misma tasa de éxito).
 
         Raises:
-            ValueError: Si las listas no son válidas.
+            ValueError: Si las listas no son válidas o la contraparte real no tiene ninguna solicitud con éxito.
         """
         try:
-            self._validate_inputs(val_sensor, val_twin, "STATUS_PROPORTION_DIFFERENCE", check_numeric=False)
-            real = pd.Series([str(value).strip().lower() for value in val_sensor])
-            twin = pd.Series([str(value).strip().lower() for value in val_twin])
-            difference = real.value_counts(normalize=True).sub(twin.value_counts(normalize=True), fill_value=0)
-            return float(difference.abs().max() * 100)
+            self._validate_inputs(val_sensor, val_twin, "SUCCESS_RATE_RELATIVE_DIFFERENCE", check_numeric=False)
+            p_real = self._success_rate(val_sensor, success_label)
+            p_twin = self._success_rate(val_twin, success_label)
+            if p_real == 0:
+                raise ValueError("no se puede calcular si la tasa de éxito de la contraparte real es 0.")
+            return float(abs(p_twin - p_real) / p_real * 100)
         except Exception as e:
-            raise ValueError(f"Error al calcular la diferencia de proporciones de estados: {str(e)}") from e
+            raise ValueError(f"Error al calcular la diferencia relativa de la tasa de éxito: {str(e)}") from e
 
     @metric(data="categorical", lower_is_better=True)
     def calculation_success_rate_equivalence_pvalue(
@@ -199,13 +166,11 @@ class CalculationMetrics(CalculationMetricsBase):
             self._validate_inputs(val_sensor, val_twin, "SUCCESS_RATE_EQUIVALENCE_PVALUE", check_numeric=False)
             if not np.isfinite(margin_pp) or not 0 < margin_pp < 100:
                 raise ValueError("el margen debe estar entre 0 y 100 puntos porcentuales.")
-            label = success_label.strip().lower()
-            real = np.array([str(value).strip().lower() == label for value in val_sensor], dtype=float)
-            twin = np.array([str(value).strip().lower() == label for value in val_twin], dtype=float)
-            p_real, p_twin = float(np.mean(real)), float(np.mean(twin))
+            p_real = self._success_rate(val_sensor, success_label)
+            p_twin = self._success_rate(val_twin, success_label)
             difference = p_twin - p_real
             margin = margin_pp / 100
-            std_error = np.sqrt(p_real * (1 - p_real) / len(real) + p_twin * (1 - p_twin) / len(twin))
+            std_error = np.sqrt(p_real * (1 - p_real) / len(val_sensor) + p_twin * (1 - p_twin) / len(val_twin))
             if std_error == 0:
                 return 0.0 if abs(difference) < margin else 1.0
             p_lower = norm.sf((difference + margin) / std_error)

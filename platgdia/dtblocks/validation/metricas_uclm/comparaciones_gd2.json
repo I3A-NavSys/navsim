@@ -12,15 +12,11 @@
         },
         "metrics": [
           {
-            "name": "relative_difference"
-          },
-          {
-            "name": "equivalence_pvalue",
-            "max": 0.05
-          },
-          {
             "name": "ks_statistic",
             "max": 0.1
+          },
+          {
+            "name": "relative_difference"
           }
         ]
       }
@@ -36,11 +32,11 @@
         },
         "metrics": [
           {
-            "name": "status_proportion_difference"
-          },
-          {
             "name": "success_rate_equivalence_pvalue",
             "max": 0.05
+          },
+          {
+            "name": "success_rate_relative_difference"
           }
         ]
       }
