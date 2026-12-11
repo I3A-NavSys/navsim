@@ -35,6 +35,7 @@ def parse_str_list(str_list: str) -> list:
 MAX_MISSION_MNG = int(os.getenv("MAX_MISSION_MNG", 1))
 MAX_REQUEST_TIME = parse_str_list(os.getenv("MAX_REQUEST_TIME", '[20]'))
 MISSION_MNG_SERVICE_TYPES = parse_str_list(os.getenv("MISSION_MNG_SERVICE_TYPES", '[["DELIVERY", "PASSENGER_TRANSPORT"]]'))
+RANDOM_SEED = int(os.getenv("RANDOM_SEED", 0))
 MQTT_HOST_ADDRESS = os.getenv("MQTT_HOST_ADDRESS")
 MQTT_HOST_PORT = int(os.getenv("MQTT_HOST_PORT", "1883"))
 
@@ -42,13 +43,14 @@ MQTT_HOST_PORT = int(os.getenv("MQTT_HOST_PORT", "1883"))
 current_time = 0
 
 # Build Mission Managers
+# Each one has its own seed, and two different RANDOM_SEED values never share any of them
 mission_managers = [
     MissionManager(
         id=f"MSSN_MNG_{i}", 
         name=f"Mission Manager {i}", 
         service_types=MISSION_MNG_SERVICE_TYPES[i],
         verbose=True,
-        random_seed=i
+        random_seed=RANDOM_SEED * MAX_MISSION_MNG + i
     )
     for i in range(MAX_MISSION_MNG)
 ]

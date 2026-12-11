@@ -15,6 +15,10 @@
       "description": "Es el tipo de servicio que puede solicitar cada cliente."
     },
     {
+      "name": "RANDOM_SEED",
+      "description": "Es la semilla con la que se generan las peticiones de los clientes (entero mayor o igual que 0). Con la misma semilla se generan las mismas peticiones."
+    },
+    {
       "name": "MQTT_HOST_ADDRESS",
       "description": "Es la dirección IP donde se alojará el host MQTT. Debe ser el mismo que el del resto de DTBlocks de los que depende."
     },
