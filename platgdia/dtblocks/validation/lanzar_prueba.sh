@@ -63,6 +63,7 @@ save_results() {
 [[ "$DIGITAL_SEED" =~ ^[0-9]+$ && "$REAL_SEED" =~ ^[0-9]+$ ]] || fail "las semillas deben ser enteros mayores o iguales que 0"
 (exec 3<>/dev/tcp/localhost/1883) 2>/dev/null && fail "el puerto 1883 ya está en uso; cierra antes la otra ejecución"
 compgen -G "$VALIDATION_DIR/missions_validation*" >/dev/null && fail "hay resultados anteriores (missions_validation*) en $VALIDATION_DIR; muévelos antes"
+RANDOM_SEED="$DIGITAL_SEED" digital config | grep -q "RANDOM_SEED: \"$DIGITAL_SEED\"" || fail "la semilla digital no llega al gestor de clientes; revisa RANDOM_SEED en docker-compose.yml"
 mkdir -p "$RESULTS_DIR"/{digital,real}
 printf 'duracion=%s\nsemilla_digital=%s\nsemilla_real=%s\n' "$DURATION" "$DIGITAL_SEED" "$REAL_SEED" >"$RESULTS_DIR/parametros.txt"
 

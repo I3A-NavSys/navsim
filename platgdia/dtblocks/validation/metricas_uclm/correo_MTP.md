@@ -3,7 +3,7 @@
 
 Hola:
 
-Siguiendo lo que hablamos sobre incorporar métodos de evaluación propios a la plataforma de validación, os enviamos las métricas de la UCLM para la Fase 3 (Simulación y comparación). Están pensadas para el GD2 (UAM/UTM): comparan las contrapartes real y digital del gestor del espacio aéreo en dos niveles. Os adjuntamos:
+Siguiendo lo que hablamos con Jesús sobre incorporar métodos de evaluación propios a la plataforma de validación, os enviamos las métricas de la UCLM para la Fase 3 (Simulación y comparación). Están pensadas para el GD2 (UAM/UTM): comparan las contrapartes real y digital del gestor del espacio aéreo en dos niveles. Os adjuntamos:
 
 - `metrics_rules_uclm.py`: los métodos para copiar dentro de `CalculationMetrics`, en `src/app/rules/metrics_rules.py`, incluidos los auxiliares `_success_rate`, `_as_waypoints` y `_paired_waypoints`.
 - `test_metrics_rules.py`: los tests específicos (un valor calculado a mano y los casos límite de cada métrica), para `tests/unitary/test_metrics_rules.py`.
@@ -73,13 +73,15 @@ Cada comparación tiene una métrica que decide el resultado, con umbral en el J
 }
 ```
 
-Hoy cada comparación necesita su propia ejecución, porque la fase compara un único par de columnas. Además, con semillas distintas cada contraparte puede atender un número distinto de solicitudes; estas métricas no necesitan que las dos columnas tengan la misma longitud, pero la plataforma sí lo exige. Como el JSON no permite pasar parámetros a las métricas, el margen de equivalencia de la tasa de éxito (5 puntos) queda fijado por su valor por defecto.
-
 ## Nivel 1: planes de vuelo ante peticiones idénticas
 
 Las dos contrapartes reciben las mismas peticiones con la misma semilla, así que cada waypoint de la ruta debe coincidir exactamente. Aquí no se admite ninguna tolerancia.
 
-Siguiendo vuestra propuesta de un selector de formato vectorial, cada fila es un waypoint y cada celda contiene sus cuatro componentes: posición X, Y, Z y tiempo T, por ejemplo `[300.0, 270.0, 1.75, 19210]`. Es el formato JSON que ya genera nuestro DTBlock de validación. Las métricas aceptan la celda como texto (`"[1.0, 2.0, 3.0, 4.0]"` o `"1.0;2.0;3.0;4.0"`) o como lista de números. Mientras no exista el selector, se declaran con `data="categorical"`, para que la plataforma pase el texto de la celda sin convertirlo a número.
+En el CSV de la ruta, cada fila es un waypoint y cada celda contiene un vector con sus cuatro componentes: posición X, Y, Z y tiempo T.
+
+Sobre este formato hablamos con Jesús. La plataforma trabaja hoy con datos numéricos o categóricos, y comentamos la posibilidad de incluir en el futuro un tipo de dato más, de tipo vector, que permita leer directamente listas de números.
+
+Mientras tanto, nos adaptamos a lo que ya existe: tratamos los vectores como datos categóricos (`data="categorical"`). Para ello, cada vector va entre comillas en su celda, por ejemplo `"[300.0, 270.0, 1.75, 19210]"`, y las métricas lo aceptan así, por lo que en principio no debería haber ningún problema. Si más adelante se añade el tipo vector, se podrían quitar las comillas y dejar solo la lista de números.
 
 ### `waypoint_mismatch_count`
 
@@ -112,11 +114,9 @@ Siguiendo vuestra propuesta de un selector de formato vectorial, cada fila es un
 }
 ```
 
-## Dudas sobre el formato vectorial y los tests
+## Duda sobre el test de contrato
 
-1. Cuando el selector esté disponible, ¿la plataforma pasará cada celda como texto o ya como lista de números? Las métricas admiten las dos formas.
-2. ¿Habrá un tipo de datos propio (por ejemplo `data="vector"`) en lugar de `"categorical"`? Si es así, solo habría que cambiar el decorador de las tres métricas del nivel 1.
-3. Para `"categorical"`, ¿qué datos de ejemplo usa el test de contrato? Si usa etiquetas de texto que no son waypoints, las métricas del nivel 1 lanzarían ValueError y el test fallaría. A `success_rate_relative_difference` le pasaría lo mismo si los datos reales de ejemplo no incluyen el estado «éxito».
+Para `"categorical"`, ¿qué datos de ejemplo usa el test de contrato? Si usa etiquetas de texto que no son waypoints, las métricas del nivel 1 lanzarían ValueError y el test fallaría. A `success_rate_relative_difference` le pasaría lo mismo si los datos reales de ejemplo no incluyen el estado «éxito».
 
 Todas las métricas tienen valor ideal 0. En la Comparación de robustez, un valor base de 0 da variación 0, así que no se detectaría su degradación. Lo indicamos en los docstrings; en cualquier caso, la Fase 4 no aplica al GD2.
 

@@ -1,59 +1,48 @@
-version: "3.8"
 services:
   mqtt_dtblock:
     image: bmvictor/platgdia:mqtt-0.2.0
-    platform: linux/amd64
-    container_name: mqtt_dtblock
-    environment:
-      - MQTT_HOST_PORT=1883
+    container_name: Integrador_MQTT
+    restart: unless-stopped
     ports:
       - "${MQTT_HOST_PORT:-1883}:1883"
 
-  gestor_clientes:
-    image: bmvictor/platgdia:mission-manager-0.4.0
-    platform: linux/amd64
-    container_name: gestor_clientes
-    environment:
-      - MAX_MISSION_MNG=10
-      - RANDOM_SEED=${RANDOM_SEED:-0}
-      - MAX_REQUEST_TIME=[     2,      2,      3,      3,      5,     5,     10,      10,      15,      15 ]
-      - MISSION_MNG_SERVICE_TYPES=[     ["DELIVERY"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"] ]
-      - MQTT_HOST_ADDRESS=mqtt_dtblock
-      - MQTT_HOST_PORT=1883
-
-  operador_uavs:
-    image: bmvictor/platgdia:uav-operator-0.3.0
-    platform: linux/amd64
-    container_name: operador_uavs
-    environment:
-      - MAX_UAV_OPS=10
-      - UAV_OP_SERVICE_TYPES=[     ["DELIVERY"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["PASSENGER_TRANSPORT"],     ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"] ]
-      - UAV_FLEET=[     [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ] ]
-      - PRIVATE_VERTIPORT_ID=[     "VERT_OP_0",      "VERT_OP_1",      "VERT_OP_2",      "VERT_OP_3",      "VERT_OP_4",      "VERT_OP_5",      "VERT_OP_6",      "VERT_OP_7",      "VERT_OP_8",      "VERT_OP_9" ]
-      - MQTT_HOST_ADDRESS=mqtt_dtblock
-      - MQTT_HOST_PORT=1883
-
-  gestor_espacio_aereo:
+  uspace_manager_dtblock:
     image: bmvictor/platgdia:uspace-manager-0.3.0
-    platform: linux/amd64
-    container_name: gestor_espacio_aereo
-    environment:
-      - ROUTING_ALGORITHM="GRID"
-      - MQTT_HOST_ADDRESS=mqtt_dtblock
-      - MQTT_HOST_PORT=1883
+    container_name: Gestor_de_espacio_aereo
+    restart: "no"
+    depends_on:
+      - mqtt_dtblock
+    env_file:
+      - .env
 
-  operador_vertipuertos:
+  vertiport_operator_dtblock:
     image: bmvictor/platgdia:vertiport-operator-0.3.0
-    platform: linux/amd64
-    container_name: operador_vertipuertos
-    environment:
-      - MAX_VERT_OPS=20
-      - VERT_OP_ID=[     "VERT_OP_0",      "VERT_OP_1",      "VERT_OP_2",      "VERT_OP_3",      "VERT_OP_4",      "VERT_OP_5",      "VERT_OP_6",      "VERT_OP_7",      "VERT_OP_8",      "VERT_OP_9",      "VERT_OP_10",      "VERT_OP_11",      "VERT_OP_12",      "VERT_OP_13",      "VERT_OP_14",      "VERT_OP_15",      "VERT_OP_16",      "VERT_OP_17",      "VERT_OP_18",      "VERT_OP_19" ]
-      - PRIVACY=[     true,      true,      true,      true,      true,      true,      true,      true,      true,      true,      false,      false,      false,      false,      false,      false,      false,      false,      false,      false ]
-      - VERT_OP_SERVICE_TYPES=[     ["DELIVERY"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"],      ["DELIVERY"],      ["PASSENGER_TRANSPORT"],      ["DELIVERY", "PASSENGER_TRANSPORT"] ]
-      - MAX_PADS=[     15,      15,      10,      10,      15,      10,      20,      15,      10,      20,      15,      15,      10,      10,      15,      10,      20,      15,      10,      20 ]
-      - PAD_SERVICE_TYPES=[     [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY"     ],      [         "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ],      [         "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "DELIVERY",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT",          "PASSENGER_TRANSPORT"     ] ]
-      - LOCATION=[     [100, 500],      [-600, -200],      [0, 0],      [700, 100],      [-300, 400],      [200, -500],      [-400, 600],      [500, -300],      [-100, -100],      [300, 300],     [-200, 200],      [400, -400],      [-500, 500],      [600, -600],      [-700, 700],      [800, -800],      [-900, 900],      [1000, -1000],      [-1100, 1100],      [1200, -1200] ]
-      - MQTT_HOST_ADDRESS=mqtt_dtblock
-      - MQTT_HOST_PORT=1883
+    container_name: Operador_de_vertipuertos
+    restart: "no"
+    depends_on:
+      - uspace_manager_dtblock
+    env_file:
+      - .env
 
+  uav_operator_dtblock:
+    image: bmvictor/platgdia:uav-operator-0.3.0
+    container_name: Operador_de_UAVs
+    restart: "no"
+    depends_on:
+      - uspace_manager_dtblock
+      - vertiport_operator_dtblock
+    env_file:
+      - .env
+
+  mission_manager_dtblock:
+    image: bmvictor/platgdia:mission-manager-0.4.0
+    container_name: Gestor_de_clientes_UAM
+    restart: "no"
+    depends_on:
+      - uspace_manager_dtblock
+      - uav_operator_dtblock
+    env_file:
+      - .env
+    environment:
+      # La semilla de la terminal tiene prioridad; si no hay, se usa la del .env
+      - RANDOM_SEED=${RANDOM_SEED:-0}
