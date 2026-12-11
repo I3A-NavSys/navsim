@@ -129,3 +129,6 @@ playground/*
 **/.thumbs/*
 **/render
 platgdia/dtblocks/validation/resultados/*
+
+# Codebase Memory: cada equipo mantiene su propio índice
+.codebase-memory/
