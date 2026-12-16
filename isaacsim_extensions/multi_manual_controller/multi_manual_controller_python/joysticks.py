@@ -12,8 +12,19 @@ except ImportError:
     pygame = None
 
 
-# Deadband threshold to ignore micro-drifts and avoid expensive rounding calls
-JOYSTICK_DEADBAND = 0.04
+# Default deadband threshold to ignore stick drift (adjustable at runtime via set_deadband)
+DEFAULT_JOYSTICK_DEADBAND = 0.10
+# Upper bound keeps the rescale factor 1 / (1 - deadband) finite
+MAX_JOYSTICK_DEADBAND = 0.9
+
+
+def _apply_deadband(value: float, deadband: float, scale: float) -> float:
+    """Zeroes values inside the deadband and rescales the rest to the full [-1, 1] range without a jump."""
+    if value >= deadband:
+        return (value - deadband) * scale
+    if value <= -deadband:
+        return (value + deadband) * scale
+    return 0.0
 
 
 class Joysticks:
@@ -25,6 +36,12 @@ class Joysticks:
         self.joysticks_ids: list[int] = []
         self.logger = logging.getLogger("A_joy")
         self.initialized = False
+        self.set_deadband(DEFAULT_JOYSTICK_DEADBAND)
+
+    def set_deadband(self, deadband: float):
+        """Sets the axis deadband (clamped to [0, MAX_JOYSTICK_DEADBAND]) and caches its rescale factor."""
+        self.deadband = min(max(float(deadband), 0.0), MAX_JOYSTICK_DEADBAND)
+        self.deadband_scale = 1.0 / (1.0 - self.deadband)
 
     def start(self):
         """Initializes pygame joystick subsystem and enumerates already connected devices."""
@@ -121,6 +138,8 @@ class Joysticks:
                         pass
 
         # Poll axis and button states into pre-allocated NumPy buffers
+        deadband = self.deadband
+        deadband_scale = self.deadband_scale
         for joy, joy_id in zip(self.joysticks, self.joysticks_ids):
             buf = self.joysticks_inputs.get(joy_id)
             if buf is None:
@@ -130,16 +149,16 @@ class Joysticks:
             num_axes = joy.get_numaxes()
             num_buttons = joy.get_numbuttons()
 
-            # Axis reading with deadband filter to eliminate noise without expensive round() calls
+            # Axis reading with rescaled deadband filter to eliminate stick drift
             a1 = joy.get_axis(1) if num_axes > 1 else 0.0
             a0 = joy.get_axis(0) if num_axes > 0 else 0.0
             a3 = joy.get_axis(3) if num_axes > 3 else 0.0
             a2 = joy.get_axis(2) if num_axes > 2 else 0.0
 
-            buf[0] = a1 if abs(a1) >= JOYSTICK_DEADBAND else 0.0
-            buf[1] = a0 if abs(a0) >= JOYSTICK_DEADBAND else 0.0
-            buf[2] = a3 if abs(a3) >= JOYSTICK_DEADBAND else 0.0
-            buf[3] = a2 if abs(a2) >= JOYSTICK_DEADBAND else 0.0
+            buf[0] = _apply_deadband(a1, deadband, deadband_scale)
+            buf[1] = _apply_deadband(a0, deadband, deadband_scale)
+            buf[2] = _apply_deadband(a3, deadband, deadband_scale)
+            buf[3] = _apply_deadband(a2, deadband, deadband_scale)
             buf[4] = float(joy.get_button(0)) if num_buttons > 0 else 0.0
             buf[5] = float(joy.get_button(1)) if num_buttons > 1 else 0.0
 

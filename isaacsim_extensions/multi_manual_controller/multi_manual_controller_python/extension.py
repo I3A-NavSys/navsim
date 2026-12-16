@@ -16,6 +16,7 @@ except ImportError:
         RigidPrim = None
 
 from .controller import Controller
+from .joysticks import MAX_JOYSTICK_DEADBAND
 from .uav_control import UAVControl
 
 
@@ -348,6 +349,19 @@ class MultiManualController(omni.ext.IExt):
                         width=160,
                         style=toggle_control_button_style,
                         clicked_fn=self.toggle_control,
+                    )
+
+                    ui.Spacer(height=10)
+
+                    # Joystick axis deadband, applied live to every joystick
+                    with ui.HStack(width=160, height=0, spacing=5):
+                        ui.Label("ZONA MUERTA", width=0)
+                        self.deadband_field = ui.FloatDrag(
+                            min=0.0, max=MAX_JOYSTICK_DEADBAND, step=0.01, precision=2
+                        )
+                    self.deadband_field.model.set_value(self.controller.joysticks.deadband)
+                    self.deadband_field.model.add_value_changed_fn(
+                        lambda model: self.controller.joysticks.set_deadband(model.as_float)
                     )
 
     def toggle_control(self):
