@@ -5,6 +5,7 @@ import omni.kit.app
 import omni.physx
 import omni.timeline
 import omni.ui as ui
+from omni.kit.viewport.utility import get_viewport_from_window_name
 from omni.kit.viewport.window import ViewportWindow
 
 try:
@@ -18,6 +19,10 @@ except ImportError:
 from .controller import Controller
 from .joysticks import MAX_JOYSTICK_DEADBAND
 from .uav_control import UAVControl
+
+
+# Viewport window of each player, in joystick order
+PLAYER_VIEWPORTS = ("Viewport", "Camera_1", "Camera_2", "Camera_3")
 
 
 class MultiManualController(omni.ext.IExt):
@@ -132,7 +137,41 @@ class MultiManualController(omni.ext.IExt):
             self.relate_uav_ids_to_physics_buffer()
             self.uav_control = UAVControl(self.rigid_prim_view)
             self.is_simulation_running = True
-            self.controller.start(self.uav_control)
+            self.controller.start(self.uav_control, self.switch_player_camera)
+
+            # Every player starts with the camera behind their UAV
+            for player in range(min(len(PLAYER_VIEWPORTS), len(self.uav_physics_indices))):
+                self.set_player_camera(player, "back")
+
+    def get_player_camera_path(self, player: int, view: str) -> str | None:
+        """Returns the path of the "back" or "top" camera of the UAV flown by a player, None if it has none."""
+        uav = self.rigid_prim_view.prims[self.uav_physics_indices[player]]
+        for prim in uav.GetChildren():
+            if prim.GetTypeName() == "Camera" and prim.GetName().endswith(f"_{view}"):
+                return str(prim.GetPath())
+
+        carb.log_warn(f"[MultiManualController] UAV '{uav.GetPath()}' has no '{view}' camera.")
+        return None
+
+    def set_player_camera(self, player: int, view: str):
+        """Shows the "back" or "top" camera of a player's UAV in the viewport of that player only."""
+        viewport = get_viewport_from_window_name(PLAYER_VIEWPORTS[player])
+        camera_path = self.get_player_camera_path(player, view)
+        if viewport is not None and camera_path is not None:
+            viewport.camera_path = camera_path
+
+    def switch_player_camera(self, player: int):
+        """Alternates a player's viewport between the cameras behind and above their UAV."""
+        if player >= len(PLAYER_VIEWPORTS):
+            return
+
+        viewport = get_viewport_from_window_name(PLAYER_VIEWPORTS[player])
+        if viewport is None:
+            carb.log_warn(f"[MultiManualController] Viewport '{PLAYER_VIEWPORTS[player]}' of player {player + 1} is not open.")
+            return
+
+        is_back = str(viewport.camera_path) == self.get_player_camera_path(player, "back")
+        self.set_player_camera(player, "top" if is_back else "back")
 
     def relate_uav_ids_to_physics_buffer(self):
         """Maps USD prim attributes to physics buffer array indices."""

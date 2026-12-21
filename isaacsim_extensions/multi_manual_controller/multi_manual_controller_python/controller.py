@@ -1,3 +1,5 @@
+from typing import Callable
+
 import numpy as np
 from .joysticks import Joysticks
 
@@ -20,15 +22,25 @@ class Controller:
         self.uav_control = None
 
         self.uavs_reset_button_prev = None
+        self.camera_button_prev = None
+        self.on_camera_button = None
 
-    def start(self, uav_control):
-        """Initializes controller state arrays matched to the UAV prim count."""
+    def start(self, uav_control, on_camera_button: Callable[[int], None]):
+        """
+        Initializes controller state arrays matched to the UAV prim count.
+
+        Args:
+            uav_control: Controller of the simulated UAVs.
+            on_camera_button: Called with the player number each time a player presses the camera button.
+        """
         if not self.is_running:
             self.uav_control = uav_control
+            self.on_camera_button = on_camera_button
             uav_count = self.uav_control.rigid_prim_view.count
 
             # Edge detection for reset button to avoid continuous reset triggers while held
             self.uavs_reset_button_prev = np.zeros(uav_count, dtype=bool)
+            self.camera_button_prev = np.zeros(uav_count, dtype=bool)
 
             self.joysticks.start()
             self.is_running = True
@@ -79,6 +91,7 @@ class Controller:
 
             boost_button = joy_input[4]
             reset_button = joy_input[5]
+            camera_button = joy_input[6] == 1.0
 
             # Physics index mapping for the target UAV
             target_phys_idx = uav_physics_indices[i] if uav_physics_indices is not None else i
@@ -89,6 +102,11 @@ class Controller:
                 self.uav_control.reset_pose([target_phys_idx])
             elif reset_button == 0.0:
                 self.uavs_reset_button_prev[i] = False
+
+            # Edge-triggered camera switch (once per press)
+            if camera_button and not self.camera_button_prev[i]:
+                self.on_camera_button(i)
+            self.camera_button_prev[i] = camera_button
 
             # Boost functionality: increase velocity limit to 15 while button 0 is held, return to 6 on release
             active_linear_limit = self.boost_linear_vel_limit if boost_button == 1.0 else self.default_linear_vel_limit

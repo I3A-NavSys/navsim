@@ -16,6 +16,10 @@ except ImportError:
 DEFAULT_JOYSTICK_DEADBAND = 0.10
 # Upper bound keeps the rescale factor 1 / (1 - deadband) finite
 MAX_JOYSTICK_DEADBAND = 0.9
+# Button labelled "4" on the joystick (pygame counts from 0)
+CAMERA_BUTTON = 3
+# 4 axes + boost, reset and camera buttons
+NUM_INPUTS = 7
 
 
 def _apply_deadband(value: float, deadband: float, scale: float) -> float:
@@ -91,7 +95,7 @@ class Joysticks:
         else:
             self.joysticks.append(joy)
             self.joysticks_ids.append(joy_id)
-        self.joysticks_inputs[joy_id] = np.zeros(6, dtype=np.float32)
+        self.joysticks_inputs[joy_id] = np.zeros(NUM_INPUTS, dtype=np.float32)
 
     def stop(self):
         """Shuts down joystick subsystem and frees all device references."""
@@ -117,7 +121,7 @@ class Joysticks:
         
         Returns:
             Tuple of (list of joystick IDs by player, None if disconnected, dictionary of joystick ID to input array).
-            The array contains [axis_pitch, axis_roll, axis_altitude, axis_yaw, button_boost, button_reset].
+            The array contains [axis_pitch, axis_roll, axis_altitude, axis_yaw, button_boost, button_reset, button_camera].
         """
         if not self.initialized or pygame is None:
             return self.joysticks_ids, self.joysticks_inputs
@@ -168,5 +172,6 @@ class Joysticks:
             buf[3] = _apply_deadband(a2, deadband, deadband_scale)
             buf[4] = float(joy.get_button(0)) if num_buttons > 0 else 0.0
             buf[5] = float(joy.get_button(1)) if num_buttons > 1 else 0.0
+            buf[6] = float(joy.get_button(CAMERA_BUTTON)) if num_buttons > CAMERA_BUTTON else 0.0
 
         return self.joysticks_ids, self.joysticks_inputs
