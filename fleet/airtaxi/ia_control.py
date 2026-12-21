@@ -127,6 +127,17 @@ class UAVControl:
             carb.log_warn(f"[UAVControl IA] Policy file not found at {self.policy_path}.")
 
         self.omega_hover = self.compute_omega_hover()
+
+        # Manual teleoperation: the policy follows this point, moved by the commands. nan until the first one
+        self.manual_accel_max = 3.0         # m/s^2
+        self.manual_yaw_accel_max = 1.0     # rad/s^2
+        self.manual_offset_max = 3.0        # m, maximum distance from the UAV to the point
+        self.manual_yaw_error_max = 0.5     # rad
+        self.manual_pos = np.full((self.amount_uavs, 3), np.nan)
+        self.manual_yaw = np.full(self.amount_uavs, np.nan)
+        self.manual_vel = np.zeros((self.amount_uavs, 3))
+        self.manual_yaw_rate = np.zeros(self.amount_uavs)
+
     # -----------------------
     # -- Control Functions --
     # -----------------------
@@ -348,12 +359,53 @@ class UAVControl:
         )
 
     def reset_dynamics(self, uav_to_update_idx):
-        """Zeroes forces and torques for inactive UAVs."""
+        """Zeroes forces and torques, and forgets the manual reference, for inactive UAVs."""
         mask = np.ones(self.amount_uavs, dtype=bool)
         mask[uav_to_update_idx] = False
 
         self.forces_to_apply[mask] = 0.0
         self.torques_to_apply[mask] = 0.0
+        self.manual_pos[mask] = np.nan
+        self.manual_yaw[mask] = np.nan
+        self.manual_vel[mask] = 0.0
+        self.manual_yaw_rate[mask] = 0.0
+
+    def manual_navigation(self, uav_physics_indices, cmd_local_linear_vel, cmd_yaw_rotation, step_size: float):
+        """
+        Same outputs as navigation(), for the commands of a player.
+
+        The policy was trained to follow a moving point, so the commands move one, with limited acceleration
+        and never far from the UAV. They are in horizontal axes aligned with the yaw.
+        """
+        idx = uav_physics_indices
+        position, yaw = self.positions[idx], self.eulers[idx, 2]
+
+        is_new = np.isnan(self.manual_yaw[idx])
+        manual_pos = np.where(is_new[:, np.newaxis], position, self.manual_pos[idx])
+        manual_yaw = np.where(is_new, yaw, self.manual_yaw[idx])
+
+        # Velocity and yaw rate of the point
+        vel_change = self.heading_to_global_velocity(cmd_local_linear_vel, manual_yaw) - self.manual_vel[idx]
+        norm = np.maximum(np.linalg.norm(vel_change, axis=1, keepdims=True), 1e-6)
+        velocity = self.manual_vel[idx] + vel_change * np.minimum(self.manual_accel_max * step_size / norm, 1.0)
+        max_change = self.manual_yaw_accel_max * step_size
+        yaw_rate = self.manual_yaw_rate[idx] + np.clip(cmd_yaw_rotation - self.manual_yaw_rate[idx], -max_change, max_change)
+
+        # Position and yaw of the point, relative to the UAV
+        offset = manual_pos + velocity * step_size - position
+        norm = np.maximum(np.linalg.norm(offset, axis=1, keepdims=True), 1e-6)
+        offset *= np.minimum(self.manual_offset_max / norm, 1.0)
+        yaw_error = (manual_yaw + yaw_rate * step_size - yaw + np.pi) % (2.0 * np.pi) - np.pi
+        yaw_error = np.clip(yaw_error, -self.manual_yaw_error_max, self.manual_yaw_error_max)
+
+        self.manual_pos[idx] = position + offset
+        self.manual_yaw[idx] = yaw + yaw_error
+        self.manual_vel[idx] = velocity
+        self.manual_yaw_rate[idx] = yaw_rate
+
+        # Same position correction, look-ahead and yaw scale as in navigation()
+        cmd_local_linear_vel = self.global_to_local_velocity(velocity + offset / 2.0, self.orientations[idx])
+        return cmd_local_linear_vel, yaw_error / np.pi, position + offset + 0.65 * velocity
 
     def update(self, uav_physics_indices, flightplans, current_time: float, step_size: float):
         """Executes full autonomous flight trajectory loop for the specified UAVs."""
@@ -397,7 +449,8 @@ class UAVControl:
         self.imu()
 
         if len(uav_physics_indices) > 0:
-            self.servo_control(uav_physics_indices, cmd_local_linear_vel, cmd_yaw_rotation, step_size)
+            targets = self.manual_navigation(uav_physics_indices, cmd_local_linear_vel, cmd_yaw_rotation, step_size)
+            self.servo_control(uav_physics_indices, *targets)
             self.compute_dynamics(uav_physics_indices)
             self.apply_dynamics(uav_physics_indices)
 
@@ -469,6 +522,16 @@ class UAVControl:
     def global_to_local_velocity(self, vector: np.ndarray, quaternion: np.ndarray) -> np.ndarray:
         """Transforms world velocity vector to body frame."""
         return self.rotate_vector_by_quaternion(vector, quaternion, conjugate=True)
+
+    @staticmethod
+    def heading_to_global_velocity(vector: np.ndarray, yaw: np.ndarray) -> np.ndarray:
+        """Transforms velocities in horizontal axes aligned with the yaw to world frame."""
+        cos_yaw, sin_yaw = np.cos(yaw), np.sin(yaw)
+        return np.column_stack((
+            cos_yaw * vector[:, 0] - sin_yaw * vector[:, 1],
+            sin_yaw * vector[:, 0] + cos_yaw * vector[:, 1],
+            vector[:, 2],
+        ))
 
     def quaternion_to_euler(self, quaternion: np.ndarray) -> np.ndarray:
         """Converts quaternion [w, x, y, z] to Euler angles [roll, pitch, yaw] in-place."""

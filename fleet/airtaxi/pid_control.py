@@ -68,6 +68,17 @@ class UAVControl:
         self.ki_rate = np.array([0.5, 0.5, 0.2])
         self.i_rate_max = 0.5                           # rad/s^2
 
+        # Manual flight: a smooth reference goes from the current velocity to the joystick command.
+        # Its acceleration grows slowly and fades out near the command, like in the linear controller.
+        # Limits also keep the rotors away from saturation, where the attitude cannot be controlled
+        self.manual_gain = 0.6                              # 1/s, higher = reaches the command sooner
+        self.manual_accel_time = 0.5                        # s, higher = softer start and stop
+        self.manual_attitude_lag = 0.3                      # s, time the UAV needs to tilt
+        self.manual_accel_max = np.array([5.0, 2.5])        # m/s^2, horizontal and vertical
+        self.manual_vel_error_max = np.array([2.0, 1.0])    # m/s, horizontal and vertical
+        self.manual_vel = np.full((self.amount_uavs, 3), np.nan)    # nan until the first command
+        self.manual_accel = np.zeros((self.amount_uavs, 3))
+
         self.i_vel = np.zeros((self.amount_uavs, 3))
         self.i_rate = np.zeros((self.amount_uavs, 3))
 
@@ -138,6 +149,35 @@ class UAVControl:
         yaw_error = wrap_to_pi(self.yaw_reference(headings, target_vel, yaw) - yaw)
 
         return velocity_sp, self.reference_acceleration(current_time, times, *derivatives[2:]), self.k_att[2] * yaw_error
+
+    def manual_navigation(self, uav_physics_indices, command, step_size: float):
+        """Moves the manual reference towards the command. Returns its world velocity and the acceleration to ask for."""
+        idx = uav_physics_indices
+        velocity = self.world_linear_vels[idx]
+        reference = np.where(np.isnan(self.manual_vel[idx]), velocity, self.manual_vel[idx])
+
+        # The acceleration depends on the velocity left to reach the command, so it fades out at the end
+        target_accel = self.limit_horizontal_vertical(self.manual_gain * (command - reference), self.manual_accel_max)
+        jerk = (target_accel - self.manual_accel[idx]) / self.manual_accel_time
+        accel = self.manual_accel[idx] + jerk * step_size
+
+        # The reference never goes far from the real velocity, for example after a collision
+        error = self.limit_horizontal_vertical(reference + accel * step_size - velocity, self.manual_vel_error_max)
+        self.manual_vel[idx] = velocity + error
+        self.manual_accel[idx] = accel
+
+        # Ask for the tilt in advance, because the UAV needs time to tilt. The vertical axis needs no tilt
+        lead = np.array([self.manual_attitude_lag, self.manual_attitude_lag, 0.0])
+        return self.manual_vel[idx], accel + lead * jerk
+
+    @staticmethod
+    def limit_horizontal_vertical(vector: np.ndarray, limits: np.ndarray) -> np.ndarray:
+        """Limits the horizontal norm and the vertical component of each vector (M, 3)."""
+        norm = np.maximum(np.linalg.norm(vector[:, :2], axis=1, keepdims=True), 1e-6)
+        return np.column_stack((
+            vector[:, :2] * np.minimum(limits[0] / norm, 1.0),
+            np.clip(vector[:, 2], -limits[1], limits[1]),
+        ))
 
     def reference_acceleration(self, current_time, times, accel, jerk, snap, crackel):
         """
@@ -271,6 +311,8 @@ class UAVControl:
         self.torques_to_apply[mask] = 0.0
         self.i_vel[mask] = 0.0
         self.i_rate[mask] = 0.0
+        self.manual_vel[mask] = np.nan
+        self.manual_accel[mask] = 0.0
 
     def update(self, uav_physics_indices, flightplans, current_time: float, step_size: float):
         """Executes full autonomous flight trajectory loop for the specified UAVs."""
@@ -286,12 +328,18 @@ class UAVControl:
         self.reset_dynamics(uav_physics_indices)
 
     def update_command(self, uav_physics_indices, cmd_local_linear_vel, cmd_yaw_rotation, step_size: float):
-        """Executes manual teleoperation loop: there is no target position, so the position loop is not used."""
+        """
+        Executes manual teleoperation loop: there is no target position, so the position loop is not used.
+
+        The commands are in horizontal axes aligned with the yaw. In the axes of the tilted body, moving
+        forward would also ask for a descent, which the PID follows until it loses control.
+        """
         self.imu()
 
         if len(uav_physics_indices) > 0:
-            velocity_sp = self.local_to_global_velocity(cmd_local_linear_vel, self.orientations[uav_physics_indices])
-            self.servo_control(uav_physics_indices, velocity_sp, 0.0, cmd_yaw_rotation, step_size)
+            command = self.heading_to_global_velocity(cmd_local_linear_vel, self.eulers[uav_physics_indices, 2])
+            setpoints = self.manual_navigation(uav_physics_indices, command, step_size)
+            self.servo_control(uav_physics_indices, *setpoints, cmd_yaw_rotation, step_size)
             self.compute_dynamics(uav_physics_indices)
             self.apply_dynamics(uav_physics_indices)
 
@@ -332,6 +380,16 @@ class UAVControl:
     def global_to_local_velocity(self, vector: np.ndarray, quaternion: np.ndarray) -> np.ndarray:
         """Transforms world velocity vector to body frame."""
         return self.rotate_vector_by_quaternion(vector, quaternion, conjugate=True)
+
+    @staticmethod
+    def heading_to_global_velocity(vector: np.ndarray, yaw: np.ndarray) -> np.ndarray:
+        """Transforms velocities in horizontal axes aligned with the yaw to world frame."""
+        cos_yaw, sin_yaw = np.cos(yaw), np.sin(yaw)
+        return np.column_stack((
+            cos_yaw * vector[:, 0] - sin_yaw * vector[:, 1],
+            sin_yaw * vector[:, 0] + cos_yaw * vector[:, 1],
+            vector[:, 2],
+        ))
 
     def quaternion_to_euler(self, quaternion: np.ndarray) -> np.ndarray:
         """Converts quaternion [w, x, y, z] to Euler angles [roll, pitch, yaw] in-place."""
