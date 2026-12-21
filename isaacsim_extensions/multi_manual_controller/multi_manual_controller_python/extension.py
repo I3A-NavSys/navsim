@@ -1,4 +1,6 @@
 import asyncio
+import os
+
 import carb.settings
 import omni.ext
 import omni.kit.app
@@ -18,11 +20,20 @@ except ImportError:
 
 from .controller import Controller
 from .joysticks import MAX_JOYSTICK_DEADBAND
-from .uav_control import UAVControl
+from .pose_recovery import PoseRecovery
 
 
 # Viewport window of each player, in joystick order
 PLAYER_VIEWPORTS = ("Viewport", "Camera_1", "Camera_2", "Camera_3")
+
+# Controller of fleet/airtaxi selected when the extension starts: "linear", "pid" or the name of an AI policy (.pt).
+# The window can change it before Play. It is the same for all the players.
+DEFAULT_CONTROLLER = "linear"
+
+# Folder of the AI policies
+POLICIES_DIR = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "../../uav_control_bridge/uav_control_bridge_python"
+))
 
 
 class MultiManualController(omni.ext.IExt):
@@ -81,6 +92,9 @@ class MultiManualController(omni.ext.IExt):
             self.uav_physics_indices
         )
 
+        # Watchdog and history of stable poses, also without joysticks
+        self.pose_recovery.update()
+
         if amount_joysticks > 0:
             self.uav_control.update_command(
                 self.uav_physics_indices[:amount_joysticks],
@@ -89,8 +103,7 @@ class MultiManualController(omni.ext.IExt):
                 step_size,
             )
         else:
-            # Keep telemetry and watchdog active while clearing residual forces
-            self.uav_control.imu()
+            # Clear residual forces
             self.uav_control.reset_dynamics([])
 
     def on_timeline_stop(self, event):
@@ -101,6 +114,8 @@ class MultiManualController(omni.ext.IExt):
             self.current_time = 0.0
             self.rigid_prim_view = None
             self.uav_control = None
+            self.pose_recovery = None
+            self.controller_selector.enabled = True
             self.uav_physics_indices.clear()
             self.uav_ids_to_physics_buffer.clear()
 
@@ -135,13 +150,33 @@ class MultiManualController(omni.ext.IExt):
                 return
 
             self.relate_uav_ids_to_physics_buffer()
-            self.uav_control = UAVControl(self.rigid_prim_view)
+            self.uav_control = self.create_uav_control()
+            self.pose_recovery = PoseRecovery(self.rigid_prim_view, self.uav_control)
             self.is_simulation_running = True
-            self.controller.start(self.uav_control, self.switch_player_camera)
+            self.controller_selector.enabled = False
+            self.controller.start(self.pose_recovery, self.switch_player_camera)
 
             # Every player starts with the camera behind their UAV
             for player in range(min(len(PLAYER_VIEWPORTS), len(self.uav_physics_indices))):
                 self.set_player_camera(player, "back")
+
+    def get_controller_options(self) -> list[tuple[str, str]]:
+        """Controllers that can be chosen in the window: [(label, controller)]."""
+        policies = sorted(f for f in os.listdir(POLICIES_DIR) if f.endswith(".pt")) if os.path.isdir(POLICIES_DIR) else []
+        return [("Lineal", "linear"), ("PID", "pid")] + [(f"IA · {policy}", policy) for policy in policies]
+
+    def create_uav_control(self):
+        """Creates the selected controller of fleet/airtaxi."""
+        if self.selected_controller == "linear":
+            from fleet.airtaxi.control import UAVControl
+            return UAVControl(self.rigid_prim_view)
+        if self.selected_controller == "pid":
+            from fleet.airtaxi.pid_control import UAVControl
+            return UAVControl(self.rigid_prim_view)
+
+        # Imported here because it needs torch, which the other controllers do not use
+        from fleet.airtaxi.ia_control import UAVControl
+        return UAVControl(self.rigid_prim_view, policy_path=os.path.join(POLICIES_DIR, self.selected_controller))
 
     def get_player_camera_path(self, player: int, view: str) -> str | None:
         """Returns the path of the "back" or "top" camera of the UAV flown by a player, None if it has none."""
@@ -197,6 +232,8 @@ class MultiManualController(omni.ext.IExt):
         self.is_simulation_running = False
         self.rigid_prim_view = None
         self.uav_control = None
+        self.pose_recovery = None
+        self.selected_controller = DEFAULT_CONTROLLER
         self.uav_ids_to_physics_buffer = {}
         self.uav_physics_indices = []
         self.created_viewports = []
@@ -392,6 +429,22 @@ class MultiManualController(omni.ext.IExt):
 
                     ui.Spacer(height=10)
 
+                    # Controller of all the players, applied on Play
+                    options = self.get_controller_options()
+                    controllers = [controller for _, controller in options]
+                    if self.selected_controller not in controllers:
+                        carb.log_warn(f"[MultiManualController] Unknown controller '{self.selected_controller}': using the linear one.")
+                        self.selected_controller = "linear"
+                    ui.Label("CONTROLADOR", height=0)
+                    self.controller_selector = ui.ComboBox(
+                        controllers.index(self.selected_controller), *[label for label, _ in options], width=160, height=0
+                    )
+                    self.controller_selector.model.add_item_changed_fn(
+                        lambda model, _: self.select_controller(controllers[model.get_item_value_model().as_int])
+                    )
+
+                    ui.Spacer(height=10)
+
                     # Joystick axis deadband, applied live to every joystick
                     with ui.HStack(width=160, height=0, spacing=5):
                         ui.Label("ZONA MUERTA", width=0)
@@ -402,6 +455,10 @@ class MultiManualController(omni.ext.IExt):
                     self.deadband_field.model.add_value_changed_fn(
                         lambda model: self.controller.joysticks.set_deadband(model.as_float)
                     )
+
+    def select_controller(self, controller: str):
+        """Sets the controller that will be used from the next Play."""
+        self.selected_controller = controller
 
     def toggle_control(self):
         """Toggles active manual control state."""

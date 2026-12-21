@@ -19,24 +19,24 @@ class Controller:
         self.linear_vel_limit = self.default_linear_vel_limit
         self.ang_vel_limit = 0.7
         self.joysticks = Joysticks()
-        self.uav_control = None
+        self.pose_recovery = None
 
         self.uavs_reset_button_prev = None
         self.camera_button_prev = None
         self.on_camera_button = None
 
-    def start(self, uav_control, on_camera_button: Callable[[int], None]):
+    def start(self, pose_recovery, on_camera_button: Callable[[int], None]):
         """
         Initializes controller state arrays matched to the UAV prim count.
 
         Args:
-            uav_control: Controller of the simulated UAVs.
+            pose_recovery: PoseRecovery of the simulated UAVs.
             on_camera_button: Called with the player number each time a player presses the camera button.
         """
         if not self.is_running:
-            self.uav_control = uav_control
+            self.pose_recovery = pose_recovery
             self.on_camera_button = on_camera_button
-            uav_count = self.uav_control.rigid_prim_view.count
+            uav_count = self.pose_recovery.rigid_prim_view.count
 
             # Edge detection for reset button to avoid continuous reset triggers while held
             self.uavs_reset_button_prev = np.zeros(uav_count, dtype=bool)
@@ -63,13 +63,13 @@ class Controller:
         Returns:
             Tuple of (cmd_local_linear_vel of shape (M, 3), cmd_yaw_rotation of shape (M,), amount_joysticks).
         """
-        if not self.is_running or self.uav_control is None:
+        if not self.is_running or self.pose_recovery is None:
             self.linear_vel_limit = self.default_linear_vel_limit
             return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.float32), 0
 
         joysticks_ids, joysticks_inputs = self.joysticks.get_inputs()
         total_joysticks = len(joysticks_ids)
-        total_uavs = self.uav_control.rigid_prim_view.count
+        total_uavs = self.pose_recovery.rigid_prim_view.count
 
         # Bound by available UAVs to prevent index errors
         amount_joysticks = min(total_joysticks, total_uavs)
@@ -99,7 +99,7 @@ class Controller:
             # Edge-triggered position reset (triggers once upon press, not continuously while held)
             if reset_button == 1.0 and not self.uavs_reset_button_prev[i]:
                 self.uavs_reset_button_prev[i] = True
-                self.uav_control.reset_pose([target_phys_idx])
+                self.pose_recovery.reset_pose([target_phys_idx])
             elif reset_button == 0.0:
                 self.uavs_reset_button_prev[i] = False
 
