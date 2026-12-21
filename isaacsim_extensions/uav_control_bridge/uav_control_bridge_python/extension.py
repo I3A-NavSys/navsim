@@ -19,8 +19,11 @@ from isaacsim.util.debug_draw import _debug_draw
 from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import make_menu_item_description
 
-from .uav_control import UAVControl as LinearControl
-from .ia_control import UAVControl as IAControl
+from fleet.airtaxi.control import UAVControl as LinearControl
+from fleet.airtaxi.ia_control import UAVControl as IAControl
+from fleet.airtaxi.pid_control import UAVControl as PIDControl
+from .routes import DEFAULT_SPEED, ROUTES, ROUTE_SPEEDS, create_route_flightplan
+from .disturbances import Disturbances, GUST_STDS, ROTOR_LAGS, WIND_SPEEDS
 # from flight_plan.flight_plan_new import FlightPlan
 from flight_plan.flight_plan import FlightPlan
 
@@ -40,16 +43,35 @@ UAV_PRIMS_PATTERN = "UAV_*"
 # The ids are the prim attributes "NavSim:operator_id" and "NavSim:id".
 #   "controller": "linear" -> LinearControl (classic linear state-space matrix control)
 #                 "ia"     -> IAControl (AI neural network policy)
+#                 "pid"    -> PIDControl (cascaded PID)
 #   "policy":     TorchScript model file, only used by "ia". A relative path is
 #                 resolved against this folder. Without it, IAControl uses its default model.
 #   "enabled":    True to fly the UAV when Play is pressed, False to leave it still.
 #                 Without it, the UAV is enabled. The window can change it before Play.
+#   "route":      Standard route of routes.py to fly instead of the plan in UAV_FLIGHTPLANS:
+#                 "circle", "lemniscate" or "lissajous". It starts above the UAV. The window can change it.
+#   "route_speed": Maximum horizontal speed of the route [m/s]. Without it, 6 m/s. The window can change it.
 # UAVs with the same controller and policy share one controller instance.
 UAV_CONTROLLERS = {
     "UAV_OPERATOR_0": {
         "UAV_0": {"controller": "ia", "policy": "20_bueno.pt", "enabled": True},
         "UAV_1": {"controller": "ia", "policy": "20_superbueno.pt", "enabled": True},
     },
+}
+
+
+# ------------------------------
+# -------- DISTURBANCES --------
+# ------------------------------
+# Rotor lag and wind of the scene, for all the UAVs and controllers. 0 disables each one.
+# The window can change the first three before Play.
+DISTURBANCES = {
+    "rotor_lag": 0.1,           # time constant of the rotors [s]
+    "wind_speed": 8.0,          # mean horizontal wind [m/s]
+    "gust_std": 2.0,            # standard deviation of the gusts [m/s]
+    "wind_direction": 90.0,     # where the wind blows to [deg]: 0 is +X and 90 is +Y
+    "gust_time": 3.0,           # time scale of the gusts [s]
+    "seed": 0,                  # same seed, same gusts on every Play
 }
 
 
@@ -82,21 +104,21 @@ UAV_FLIGHTPLANS = {
             # ],
             "times": [0, 15, 30, 45, 60, 100, 115],
             "pos": [
-                [-150,0,30],
+                [0,0,1.3],
                 [50,0,30],
                 [50,-50,30],
                 [0,-75,50],
                 [50,-100,30],
                 [50,0,30],
-                [0,0,30],
+                [0,0,1.3],
             ],
             "vel": [
-                [10,0,0],
-                [40,0,0],
-                [-40,0,0],
+                [0,0,2.5],
+                [20,0,0],
+                [-20,0,0],
                 [0,-5,0],
-                [40,0,0],
-                [-40,0,0],
+                [20,0,0],
+                [-20,0,0],
                 [0,0,0]
             ],
             "heading": [1, 0],
@@ -104,21 +126,21 @@ UAV_FLIGHTPLANS = {
         "UAV_1": {
             "times": [0, 15, 30, 45, 60, 100, 115],
             "pos": [
-                [-150,0,30],
+                [0,0,1.3],
                 [50,0,30],
                 [50,-50,30],
                 [0,-75,50],
                 [50,-100,30],
                 [50,0,30],
-                [0,0,30],
+                [0,0,1.3],
             ],
             "vel": [
-                [10,0,0],
-                [40,0,0],
-                [-40,0,0],
+                [0,0,2.5],
+                [20,0,0],
+                [-20,0,0],
                 [0,-5,0],
-                [40,0,0],
-                [-40,0,0],
+                [20,0,0],
+                [-20,0,0],
                 [0,0,0]
             ],
             "heading": [1, 0],
@@ -172,13 +194,18 @@ class UAVControlBridge(omni.ext.IExt):
                     "controller": controller_config["controller"],
                     "policy": controller_config.get("policy"),
                     "enabled": bool(controller_config.get("enabled", True)),
+                    "route": controller_config.get("route"),
+                    "route_speed": float(controller_config.get("route_speed", DEFAULT_SPEED)),
                 }
         return uav_settings
 
     def get_uav_settings(self, uav_key):
         # UAVs in the scene but not in UAV_CONTROLLERS start disabled with the linear controller
         if uav_key not in self.uav_settings:
-            self.uav_settings[uav_key] = {"controller": "linear", "policy": None, "enabled": False}
+            self.uav_settings[uav_key] = {
+                "controller": "linear", "policy": None, "enabled": False,
+                "route": None, "route_speed": DEFAULT_SPEED
+            }
         return self.uav_settings[uav_key]
 
     def get_scene_uav_keys(self):
@@ -227,16 +254,34 @@ class UAVControlBridge(omni.ext.IExt):
 
     def get_controller_options(self):
         """Controllers that can be chosen in the window: [(label, controller_type, policy)]."""
-        options = [("Lineal", "linear", None)]
+        options = [("Lineal", "linear", None), ("PID", "pid", None)]
         options += [(f"IA · {policy}", "ia", policy) for policy in self.get_policy_files()]
         return options
 
     def get_controller_label(self, settings):
         if settings["controller"] == "linear":
             return "Lineal"
+        if settings["controller"] == "pid":
+            return "PID"
         if settings["controller"] == "ia":
             return f"IA · {settings['policy'] or 'modelo por defecto'}"
         return f"{settings['controller']} (desconocido)"
+
+    def get_route_options(self):
+        """Flight plans that can be chosen in the window: [(label, route)]. None is the plan in UAV_FLIGHTPLANS."""
+        return [("Plan de UAV_FLIGHTPLANS", None)] + [(label, route) for route, (label, *_) in ROUTES.items()]
+
+    def get_route_speeds(self, uav_key):
+        """Route speeds that can be chosen in the window, plus the current one if it is another."""
+        return sorted({*ROUTE_SPEEDS, self.get_uav_settings(uav_key)["route_speed"]})
+
+    def get_disturbance_options(self, name):
+        """Values of a disturbance that can be chosen in the window, plus the current one if it is another."""
+        values = {"rotor_lag": ROTOR_LAGS, "wind_speed": WIND_SPEEDS, "gust_std": GUST_STDS}[name]
+        return sorted({*values, self.disturbance_settings[name]})
+
+    def set_disturbance(self, name, value):
+        self.disturbance_settings[name] = value
 
     def check_uav(self, uav_key, scene_uav_keys):
         """Returns "ready" if the UAV can fly, or the reason why it cannot."""
@@ -248,7 +293,7 @@ class UAVControlBridge(omni.ext.IExt):
             return "disabled"
         if uav_key not in scene_uav_keys:
             return "not_in_scene"
-        if settings["controller"] not in ("linear", "ia"):
+        if settings["controller"] not in ("linear", "ia", "pid"):
             return "unknown_controller"
         if (
             settings["controller"] == "ia"
@@ -293,6 +338,12 @@ class UAVControlBridge(omni.ext.IExt):
         settings["controller"] = controller_type
         settings["policy"] = policy
         self.ui_builder.update_statuses()
+
+    def set_uav_route(self, uav_key, route):
+        self.get_uav_settings(uav_key)["route"] = route
+
+    def set_uav_route_speed(self, uav_key, speed):
+        self.get_uav_settings(uav_key)["route_speed"] = speed
 
     # ----------------------------------
     # -------- FLIGHT PLANS ------------
@@ -375,6 +426,11 @@ class UAVControlBridge(omni.ext.IExt):
                 self.rigid_prim, 
                 self.uav_ids_to_physics_buffer
             )
+        if controller_type == "pid":
+            return PIDControl(
+                self.rigid_prim, 
+                self.uav_ids_to_physics_buffer
+            )
         return IAControl(
             self.rigid_prim, 
             self.uav_ids_to_physics_buffer,
@@ -390,6 +446,8 @@ class UAVControlBridge(omni.ext.IExt):
         self.fp_traces = [] # [(uav_key, trace)]
         self.uav_status = {} # {uav_key: status}
         scene_uav_keys = self.get_scene_uav_keys()
+        uav_positions, _ = self.rigid_prim.get_world_poses()
+        self.disturbances = Disturbances(self.rigid_prim.count, **self.disturbance_settings)
 
         for uav_key in self.get_uav_keys():
             operator_id, uav_id = uav_key
@@ -409,13 +467,21 @@ class UAVControlBridge(omni.ext.IExt):
 
             group_key = (controller_type, policy_path)
             if group_key not in controller_groups:
+                controller = self.create_controller(controller_type, policy_path)
+                controller.disturbances = self.disturbances
                 controller_groups[group_key] = {
-                    "controller": self.create_controller(controller_type, policy_path),
+                    "controller": controller,
                     "uav_physics_indices": [],
                     "flightplan_as_lists": [],
                 }
 
-            fp = self.build_flightplan(UAV_FLIGHTPLANS[operator_id][uav_id])
+            if settings["route"] is None:
+                fp = self.build_flightplan(UAV_FLIGHTPLANS[operator_id][uav_id])
+            else:
+                uav_index = self.uav_ids_to_physics_buffer[operator_id][uav_id]
+                fp = create_route_flightplan(
+                    settings["route"], uav_positions[uav_index], speed=settings["route_speed"]
+                )
 
             group = controller_groups[group_key]
             group["uav_physics_indices"].append(self.uav_ids_to_physics_buffer[operator_id][uav_id])
@@ -440,6 +506,8 @@ class UAVControlBridge(omni.ext.IExt):
         if self.is_simulation_running:
             # Get current time
             current_time = self.timeline.get_current_time()
+
+            self.disturbances.step(step_size)
 
             # Update each controller with its own UAVs and flight plans
             for group in self.controller_groups:
@@ -489,6 +557,8 @@ class UAVControlBridge(omni.ext.IExt):
         self.uav_ids_to_physics_buffer = {} # {operator_id: {uav_id: physics_buffer_index}}
         self.uav_settings = self.load_uav_settings() # {(operator_id, uav_id): {"controller", "policy", "enabled"}}
         self.uav_status = {} # {(operator_id, uav_id): status}, filled on Play
+        self.disturbance_settings = dict(DISTURBANCES)
+        self.disturbances = None # Disturbances, created on Play
         self.fp_traces = [] # [((operator_id, uav_id), trace)], filled on Play
         self.show_flightplan_traces = True
 

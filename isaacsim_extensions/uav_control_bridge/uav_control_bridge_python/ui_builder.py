@@ -46,6 +46,7 @@ class UIBuilder:
 
         with ui.VStack(style=get_style(), spacing=5, height=0):
             self._build_general_frame()
+            self._build_disturbances_frame()
             self._build_uavs_frame()
 
         self.update_statuses()
@@ -92,6 +93,31 @@ class UIBuilder:
                     on_click_fn=self.bridge.set_show_flightplan_traces,
                 )
                 self.wrapped_ui_elements.append(show_traces_checkbox)
+
+    def _build_disturbances_frame(self):
+        disturbances = [
+            ("rotor_lag", "Retardo de rotores", "s", "Constante de tiempo con la que los rotores alcanzan la velocidad pedida"),
+            ("wind_speed", "Viento medio", "m/s", "Viento horizontal constante. La dirección se define en DISTURBANCES"),
+            ("gust_std", "Ráfagas", "m/s", "Desviación típica de las ráfagas que se suman al viento medio"),
+        ]
+
+        with CollapsableFrame("Perturbaciones", collapsed=False):
+            with ui.VStack(style=get_style(), spacing=5, height=0):
+                for name, label, unit, tooltip in disturbances:
+                    values = {
+                        f"{value:g} {unit}" if value > 0.0 else "Sin " + label.lower(): value
+                        for value in self.bridge.get_disturbance_options(name)
+                    }
+                    dropdown = DropDown(label, tooltip=tooltip)
+                    dropdown.set_items(
+                        list(values),
+                        select_index=list(values.values()).index(self.bridge.disturbance_settings[name]),
+                    )
+                    dropdown.set_on_selection_fn(
+                        lambda text, name=name, values=values: self.bridge.set_disturbance(name, values[text])
+                    )
+                    dropdown.enabled = not self.bridge.is_simulation_running
+                    self.wrapped_ui_elements.append(dropdown)
 
     def _build_uavs_frame(self):
         uav_keys = self.bridge.get_uav_keys()
@@ -150,7 +176,7 @@ class UIBuilder:
 
             controller_dropdown = DropDown(
                 "Controlador",
-                tooltip="Control lineal clásico o control por IA con el modelo elegido",
+                tooltip="Control lineal clásico, PID en cascada o control por IA con el modelo elegido",
             )
             controller_dropdown.set_items(
                 [label for label, _, _ in options],
@@ -161,6 +187,38 @@ class UIBuilder:
             )
             controller_dropdown.enabled = is_editable
             self.wrapped_ui_elements.append(controller_dropdown)
+
+            # Flight plan
+            routes = {label: route for label, route in self.bridge.get_route_options()}
+            route_dropdown = DropDown(
+                "Plan de vuelo",
+                tooltip="Plan definido en UAV_FLIGHTPLANS o ruta estándar que empieza encima del UAV",
+            )
+            route_dropdown.set_items(
+                list(routes),
+                select_index=list(routes.values()).index(settings["route"]),
+            )
+            route_dropdown.set_on_selection_fn(
+                lambda label, key=uav_key: self.bridge.set_uav_route(key, routes[label])
+            )
+            route_dropdown.enabled = is_editable and self.bridge.has_flightplan(uav_key)
+            self.wrapped_ui_elements.append(route_dropdown)
+
+            # Route speed
+            speeds = {f"{speed:g} m/s": speed for speed in self.bridge.get_route_speeds(uav_key)}
+            speed_dropdown = DropDown(
+                "Velocidad de la ruta",
+                tooltip="Velocidad horizontal máxima de la ruta estándar. No afecta al plan de UAV_FLIGHTPLANS",
+            )
+            speed_dropdown.set_items(
+                list(speeds),
+                select_index=list(speeds.values()).index(settings["route_speed"]),
+            )
+            speed_dropdown.set_on_selection_fn(
+                lambda label, key=uav_key: self.bridge.set_uav_route_speed(key, speeds[label])
+            )
+            speed_dropdown.enabled = is_editable and self.bridge.has_flightplan(uav_key)
+            self.wrapped_ui_elements.append(speed_dropdown)
 
             # Status
             with ui.HStack(height=0):
