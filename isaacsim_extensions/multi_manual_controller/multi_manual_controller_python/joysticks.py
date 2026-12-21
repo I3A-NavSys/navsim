@@ -28,12 +28,18 @@ def _apply_deadband(value: float, deadband: float, scale: float) -> float:
 
 
 class Joysticks:
-    """Manages physical joysticks using pygame with low-overhead event handling and polling."""
+    """
+    Manages physical joysticks using pygame with low-overhead event handling and polling.
+
+    The position of a joystick in the lists is its player number. When a joystick is disconnected
+    its position is left empty (None), so the other players keep theirs, and the next joystick
+    to be connected takes it.
+    """
 
     def __init__(self):
         self.joysticks_inputs: dict[int, np.ndarray] = {}
         self.joysticks: list = []
-        self.joysticks_ids: list[int] = []
+        self.joysticks_ids: list[int | None] = []
         self.logger = logging.getLogger("A_joy")
         self.initialized = False
         self.set_deadband(DEFAULT_JOYSTICK_DEADBAND)
@@ -64,14 +70,28 @@ class Joysticks:
         count = pygame.joystick.get_count()
         for device_idx in range(count):
             try:
-                joy = pygame.joystick.Joystick(device_idx)
-                joy.init()
-                joy_id = joy.get_id()
-                self.joysticks.append(joy)
-                self.joysticks_ids.append(joy_id)
-                self.joysticks_inputs[joy_id] = np.zeros(6, dtype=np.float32)
+                self._add_joystick(device_idx)
             except Exception as e:
                 carb.log_warn(f"[Joysticks] Failed to initialize joystick device {device_idx}: {e}")
+
+    def _add_joystick(self, device_idx: int):
+        """Registers a joystick in the first empty player position, or in a new one if there is none."""
+        joy = pygame.joystick.Joystick(device_idx)
+        joy.init()
+
+        # The instance id is unique per connection, whereas device indices are reused
+        joy_id = joy.get_instance_id()
+        if joy_id in self.joysticks_ids:
+            return
+
+        if None in self.joysticks_ids:
+            player = self.joysticks_ids.index(None)
+            self.joysticks[player] = joy
+            self.joysticks_ids[player] = joy_id
+        else:
+            self.joysticks.append(joy)
+            self.joysticks_ids.append(joy_id)
+        self.joysticks_inputs[joy_id] = np.zeros(6, dtype=np.float32)
 
     def stop(self):
         """Shuts down joystick subsystem and frees all device references."""
@@ -80,7 +100,7 @@ class Joysticks:
             if pygame is not None:
                 try:
                     for joy in self.joysticks:
-                        if joy.get_init():
+                        if joy is not None and joy.get_init():
                             joy.quit()
                     pygame.joystick.quit()
                     pygame.quit()
@@ -91,12 +111,12 @@ class Joysticks:
         self.joysticks_ids.clear()
         self.joysticks_inputs.clear()
 
-    def get_inputs(self) -> tuple[list[int], dict[int, np.ndarray]]:
+    def get_inputs(self) -> tuple[list[int | None], dict[int, np.ndarray]]:
         """
         Polls joystick events and updates inputs.
         
         Returns:
-            Tuple of (list of connected joystick IDs, dictionary of joystick ID to input array).
+            Tuple of (list of joystick IDs by player, None if disconnected, dictionary of joystick ID to input array).
             The array contains [axis_pitch, axis_roll, axis_altitude, axis_yaw, button_boost, button_reset].
         """
         if not self.initialized or pygame is None:
@@ -106,31 +126,18 @@ class Joysticks:
         for event in pygame.event.get():
             if event.type == pygame.JOYDEVICEADDED:
                 try:
-                    joy = pygame.joystick.Joystick(event.device_index)
-                    joy.init()
-                    joy_id = joy.get_id()
-                    if joy_id not in self.joysticks_ids:
-                        self.joysticks.append(joy)
-                        self.joysticks_ids.append(joy_id)
-                        self.joysticks_inputs[joy_id] = np.zeros(6, dtype=np.float32)
+                    self._add_joystick(event.device_index)
                 except Exception as e:
                     carb.log_warn(f"[Joysticks] Failed to add joystick: {e}")
 
             elif event.type == pygame.JOYDEVICEREMOVED:
                 # Handle disconnection cleanly to prevent accessing invalid device pointers
-                removed_instance_id = event.instance_id
-                matched_idx = -1
-                for idx, joy in enumerate(self.joysticks):
-                    try:
-                        if joy.get_instance_id() == removed_instance_id:
-                            matched_idx = idx
-                            break
-                    except Exception:
-                        pass
-
-                if matched_idx >= 0:
-                    joy = self.joysticks.pop(matched_idx)
-                    joy_id = self.joysticks_ids.pop(matched_idx)
+                joy_id = event.instance_id
+                if joy_id in self.joysticks_ids:
+                    player = self.joysticks_ids.index(joy_id)
+                    joy = self.joysticks[player]
+                    self.joysticks[player] = None
+                    self.joysticks_ids[player] = None
                     self.joysticks_inputs.pop(joy_id, None)
                     try:
                         joy.quit()
@@ -141,10 +148,10 @@ class Joysticks:
         deadband = self.deadband
         deadband_scale = self.deadband_scale
         for joy, joy_id in zip(self.joysticks, self.joysticks_ids):
-            buf = self.joysticks_inputs.get(joy_id)
-            if buf is None:
-                buf = np.zeros(6, dtype=np.float32)
-                self.joysticks_inputs[joy_id] = buf
+            if joy is None:
+                continue
+
+            buf = self.joysticks_inputs[joy_id]
 
             num_axes = joy.get_numaxes()
             num_buttons = joy.get_numbuttons()
